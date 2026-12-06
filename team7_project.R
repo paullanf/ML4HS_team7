@@ -91,30 +91,63 @@ cat("\nAnalysable nights:", nrow(nights), "| students:",
     length(unique(nights$student_id)), "\n")
 print(table(nights$group))
 
+
 # 2 | CHART 1: HOW MUCH SLEEP AFTER EACH KIND OF BEDTIME? ---------------------
 # Per-student means first (one vote per student), then the class average.
 per_student <- aggregate(sleep ~ student_id + group, nights, mean)
-summary_tab <- do.call(rbind, lapply(levels(nights$group), function(g) {
-  s <- per_student$sleep[per_student$group == g]
-  n <- nights$sleep[nights$group == g]
-  data.frame(group = group_labels[[g]], students = length(s), nights = length(n),
-             pct_nights = round(100 * length(n) / nrow(nights), 1),
-             mean_hours_per_student = round(mean(s), 2),
-             median_hours_per_night = median(n))
+
+group_levels <- names(group_labels)
+summary_tab <- do.call(rbind, lapply(group_levels, function(g) {
+  student_values <- per_student$sleep[per_student$group == g]
+  night_values <- nights$sleep[nights$group == g]
+  n_students <- length(student_values)
+  n_nights <- length(night_values)
+  enough_data <- n_students >= min_cell
+
+  data.frame(
+    group = unname(group_labels[[g]]),
+    students = if (enough_data) n_students else NA_integer_,
+    nights = if (enough_data) n_nights else NA_integer_,
+    pct_nights = if (enough_data && nrow(nights) > 0) {
+      round(100 * n_nights / nrow(nights), 1)
+    } else {
+      NA_real_
+    },
+    mean_hours_per_student = if (enough_data) round(mean(student_values), 2) else NA_real_,
+    median_hours_per_night = if (enough_data) round(median(night_values), 2) else NA_real_
+  )
 }))
-summary_tab$mean_hours_per_student[summary_tab$students < min_cell] <- NA
+
 cat("\nSleep by bedtime group (student means, then averaged):\n")
 print(summary_tab, row.names = FALSE)
 write.csv(summary_tab, "outputs/class_group_summary.csv", row.names = FALSE)
 
 plot_groups <- function() {
-  b <- barplot(summary_tab$mean_hours_per_student, names.arg = summary_tab$group,
-               col = colors, ylim = c(0, 9), ylab = "Mean hours of sleep (per student)",
-               main = "Hours of sleep by bedtime screen group")
-  text(b, summary_tab$mean_hours_per_student,
-       sprintf("%.2f h\n%d students", summary_tab$mean_hours_per_student,
-               summary_tab$students), pos = 3, cex = .8)
+  bar_values <- summary_tab$mean_hours_per_student
+  bar_colors <- unname(colors[group_levels])
+
+  b <- barplot(
+    bar_values,
+    names.arg = summary_tab$group,
+    col = bar_colors,
+    ylim = c(0, 9),
+    ylab = "Mean hours of sleep (per student)",
+    main = "Hours of sleep by bedtime screen group"
+  )
+
+  for (i in seq_along(b)) {
+    if (is.na(bar_values[i])) {
+      text(b[i], 0.3, "人数不足", cex = 0.8)
+    } else {
+      text(
+        b[i], bar_values[i],
+        sprintf("%.2f h\n%d students", bar_values[i], summary_tab$students[i]),
+        pos = 3, cex = 0.8
+      )
+    }
+  }
 }
+
 plot_groups()
 save_png("chart1_sleep_by_group.png", plot_groups())
 
@@ -203,7 +236,7 @@ save_png("chart3_dose.png", plot_dose())
 # Chain: is focus lower on short-form nights' log? (association only)
 focus_fit <- lm(focus ~ group + student, data = subset(nights, is.finite(focus)))
 cat("\nFocus (1-5) vs no-screen days, same student:\n")
-print(round(coef(focus_fit)[c("groupother", "groupshort")], 2))
+print(round(coef(focus_fit)[c("groupother", "groupshort")]， 2))
 
 # 6 | KISDI CONTEXT (optional, never merged with class rows) -------------------
 # Indicator: among KISDI respondents aged 18-29, the share of nights where a
